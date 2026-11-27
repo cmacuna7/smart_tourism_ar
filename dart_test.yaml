@@ -1,0 +1,7 @@
+# Etiquetas de pruebas. `rendimiento`: mediciones de tiempo y carga ligera
+# contra SQLite real (FFI). Se ejecutan junto con la suite normal con umbrales
+# generosos; para excluirlas: `flutter test --exclude-tags rendimiento`, y para
+# ejecutarlas solas: `flutter test --tags rendimiento`.
+tags:
+  rendimiento:
+    timeout: 5m
