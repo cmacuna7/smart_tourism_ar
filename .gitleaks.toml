@@ -1,0 +1,15 @@
+# Configuración de gitleaks (RNF-10): 0 secretos versionados.
+# Se usan las reglas por defecto y se excluyen solo archivos generados sin secretos.
+title = "Smart Tourism AR - gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Archivos generados que no contienen secretos"
+paths = [
+  '''pubspec\.lock''',
+  '''^build/''',
+  '''^coverage/''',
+  '''^\.dart_tool/''',
+]

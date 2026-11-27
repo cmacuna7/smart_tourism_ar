@@ -1,0 +1,59 @@
+# Integración continua: calidad de código y escaneo de secretos.
+# Sin pasos de despliegue todavía (release.yml llega en F8).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Permisos mínimos del token de GitHub.
+permissions:
+  contents: read
+
+jobs:
+  calidad:
+    name: Formato, análisis y pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # Java 17 fijo (requisito de la plantilla Gradle de Flutter).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Versión de Flutter fijada para builds reproducibles (RNF-21).
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.6'
+          cache: true
+
+      - name: Dependencias (respeta pubspec.lock)
+        run: flutter pub get --enforce-lockfile
+
+      - name: Formato
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Análisis estático
+        run: flutter analyze --fatal-infos
+
+      - name: Pruebas con cobertura
+        run: flutter test --coverage
+
+  secretos:
+    name: Escaneo de secretos (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Historial completo para escanear todos los commits.
+          fetch-depth: 0
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
