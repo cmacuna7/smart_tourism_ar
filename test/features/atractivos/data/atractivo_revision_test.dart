@@ -27,9 +27,9 @@ class _RemotoGenerado implements AtractivoRemoteDataSource {
   @override
   Future<Resultado<List<AtractivoTuristico>>> obtenerLote({
     DateTime? desdeUtc,
-    String? despuesDeId,
+    CursorCatalogo? despuesDe,
     int limite = kTamanoLoteCatalogo,
-  }) async => Exito(generar(peticiones++, despuesDeId));
+  }) async => Exito(generar(peticiones++, despuesDe?.id));
 
   @override
   Future<Resultado<AtractivoTuristico>> guardar(AtractivoTuristico a) async =>

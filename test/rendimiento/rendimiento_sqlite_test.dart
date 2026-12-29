@@ -634,7 +634,7 @@ class _RemotoInerte implements AtractivoRemoteDataSource {
   @override
   Future<Resultado<List<AtractivoTuristico>>> obtenerLote({
     DateTime? desdeUtc,
-    String? despuesDeId,
+    CursorCatalogo? despuesDe,
     int limite = kTamanoLoteCatalogo,
   }) async => const Exito([]);
 

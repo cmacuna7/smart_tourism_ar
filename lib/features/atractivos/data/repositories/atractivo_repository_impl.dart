@@ -22,7 +22,7 @@ const int kMaxLotesPorRefresco = 50;
 typedef _PasoRefresco = ({
   ResumenRefresco resumen,
   int tamano,
-  String? ultimoId,
+  CursorCatalogo? ultimo,
 });
 
 /// Catálogo offline-first: lee siempre de SQLite y refresca de forma
@@ -130,19 +130,19 @@ final class AtractivoRepositoryImpl implements AtractivoRepository {
       actualizados: 0,
       desactivados: 0,
     );
-    String? despuesDeId;
+    CursorCatalogo? despuesDe;
     for (var lotes = 0; lotes < kMaxLotesPorRefresco; lotes++) {
-      final paso = await _pasoDeRefresco(desde, despuesDeId);
+      final paso = await _pasoDeRefresco(desde, despuesDe);
       switch (paso) {
         case Fallo(:final failure):
           return Fallo(failure);
         case Exito(:final valor):
           total = _sumar(total, valor.resumen);
-          final sinAvance = valor.ultimoId == despuesDeId;
+          final sinAvance = valor.ultimo == despuesDe;
           if (valor.tamano < kTamanoLoteCatalogo || sinAvance) {
             return Exito(total);
           }
-          despuesDeId = valor.ultimoId;
+          despuesDe = valor.ultimo;
       }
     }
     return Exito(total);
@@ -150,11 +150,11 @@ final class AtractivoRepositoryImpl implements AtractivoRepository {
 
   Future<Resultado<_PasoRefresco>> _pasoDeRefresco(
     DateTime? desde,
-    String? despuesDeId,
+    CursorCatalogo? despuesDe,
   ) async {
     final lote = await _remoto.obtenerLote(
       desdeUtc: desde,
-      despuesDeId: despuesDeId,
+      despuesDe: despuesDe,
     );
     switch (lote) {
       case Fallo(:final failure):
@@ -171,7 +171,12 @@ final class AtractivoRepositoryImpl implements AtractivoRepository {
           exito: (resumen) => Exito((
             resumen: resumen,
             tamano: valor.length,
-            ultimoId: valor.isEmpty ? null : valor.last.id,
+            ultimo: valor.isEmpty
+                ? null
+                : (
+                    fechaUtc: valor.last.fechaActualizacionUtc,
+                    id: valor.last.id,
+                  ),
           )),
           fallo: Fallo.new,
         );

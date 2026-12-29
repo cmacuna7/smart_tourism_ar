@@ -15,6 +15,14 @@ abstract class SincronizacionRepository {
 
   Future<Resultado<void>> reintentarFallidas(String usuarioId);
 
+  /// Adelanta a "ahora" el reintento de las `pendiente` cuyo último error fue
+  /// de red o de timeout (no de cuota): se invoca al recuperar la conexión.
+  Future<Resultado<void>> adelantarReintentosDeRed(String usuarioId);
+
+  /// Instante del próximo reintento entre las operaciones `pendiente`, o
+  /// `null` si no hay ninguna.
+  Future<Resultado<DateTime?>> proximoVencimiento(String usuarioId);
+
   /// Total de operaciones en cola (cualquier estado).
   Stream<int> observarPendientes(String usuarioId);
 

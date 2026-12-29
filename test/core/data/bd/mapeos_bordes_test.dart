@@ -582,15 +582,47 @@ void main() {
       },
     );
 
+    test('M-3: la caché guarda distancia a 100 m y duración en minutos '
+        'enteros; el modelo en vivo no se toca', () {
+      final base = rutaPrueba();
+      for (final (metros, segundos, metrosEsp, segEsp) in [
+        (1234, 1234, 1200, 1260),
+        (1250, 90, 1300, 120),
+        (49, 29, 0, 0),
+        (1, 30, 0, 60),
+      ]) {
+        final ruta = Ruta(
+          id: base.id,
+          atractivoDestinoId: base.atractivoDestinoId,
+          origen: base.origen,
+          destino: base.destino,
+          distanciaMetros: metros,
+          duracionSegundos: segundos,
+          perfil: base.perfil,
+          geometria: base.geometria,
+          fechaCalculoUtc: base.fechaCalculoUtc,
+        );
+
+        final fila = RutaModel.aMap(ruta, usuarioId: 'u1');
+
+        expect(fila[TablaRutaCache.distanciaMetros], metrosEsp);
+        expect(fila[TablaRutaCache.duracionSegundos], segEsp);
+        expect(ruta.distanciaMetros, metros);
+        expect(ruta.duracionSegundos, segundos);
+      }
+    });
+
     test('ida y vuelta de ruta y geometría, incluida la vacía', () {
       final ruta = rutaPrueba();
       final fila = RutaModel.aMap(ruta, usuarioId: 'u1');
 
       final vuelta = RutaModel.deMap(fila, destino: ruta.destino);
 
-      expect(vuelta.geometria, ruta.geometria);
+      // Corrección de expectativa M-3: el primer punto de `rutaPrueba` es el
+      // origen exacto y ya no se guarda (queda el resto de la geometría).
+      expect(vuelta.geometria, ruta.geometria.skip(1).toList());
       expect(vuelta.usuarioId, 'u1');
-      expect(vuelta.distanciaMetros, 1234);
+      expect(vuelta.distanciaMetros, 1200);
       expect(
         RutaModel.geometriaDeJson(RutaModel.geometriaAJson(const [])),
         isEmpty,
@@ -739,7 +771,7 @@ class _RemotoVacio implements AtractivoRemoteDataSource {
   @override
   Future<Resultado<List<AtractivoTuristico>>> obtenerLote({
     DateTime? desdeUtc,
-    String? despuesDeId,
+    CursorCatalogo? despuesDe,
     int limite = kTamanoLoteCatalogo,
   }) async => const Exito([]);
 

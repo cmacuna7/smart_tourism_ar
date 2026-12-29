@@ -64,4 +64,9 @@ final class UsuarioLocalDataSource {
       whereArgs: [idActual],
     );
   }
+
+  /// Borra todos los usuarios locales (arranque sin sesión, plan 5.4).
+  Future<void> eliminarTodos() async {
+    await _db.delete(TablaUsuario.tabla);
+  }
 }

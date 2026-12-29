@@ -30,10 +30,10 @@ class _RemotoPorLotes implements AtractivoRemoteDataSource {
   @override
   Future<Resultado<List<AtractivoTuristico>>> obtenerLote({
     DateTime? desdeUtc,
-    String? despuesDeId,
+    CursorCatalogo? despuesDe,
     int limite = kTamanoLoteCatalogo,
   }) async {
-    this.despuesDeId.add(despuesDeId);
+    despuesDeId.add(despuesDe?.id);
     return lotes.isEmpty ? const Exito([]) : lotes.removeAt(0);
   }
 

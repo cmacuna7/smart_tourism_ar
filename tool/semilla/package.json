@@ -1,0 +1,17 @@
+{
+  "name": "smart-tourism-ar-semilla",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Siembra del catalogo de atractivos en Firestore (emulador o proyecto real).",
+  "type": "module",
+  "scripts": {
+    "sembrar": "node sembrar.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  },
+  "dependencies": {
+    "firebase-admin": "14.7.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

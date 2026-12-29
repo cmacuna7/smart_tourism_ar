@@ -9,6 +9,11 @@ const Duration kEsperaMaxima = Duration(seconds: 300);
 /// Intentos máximos antes de pasar a `fallida`.
 const int kMaxIntentos = 8;
 
+/// Timeouts consecutivos de una misma entrada que no gastan intentos; pasado
+/// el tope cuentan como un fallo recuperable más y no bloquean a las
+/// siguientes entradas (H15).
+const int kMaxTimeoutsSinGastar = 8;
+
 /// Fracción máxima de jitter añadida a la espera (20 %).
 const double kJitterMaximo = 0.2;
 
@@ -36,7 +41,9 @@ final class PoliticaReintentos {
   /// `true` cuando ya no se deben hacer más intentos automáticos.
   bool agotado(int intentos) => intentos >= kMaxIntentos;
 
-  /// Los errores de autorización o de datos no mejoran al repetir.
+  /// Los errores de autorización o de datos no mejoran al repetir. (Las
+  /// `fallida` por autorización se reactivan una vez por arranque; ver
+  /// `reactivarFallidasRecuperables`.)
   bool esRecuperable(Failure failure) => switch (failure) {
     NoAutorizadoFailure() ||
     ValidacionFailure() ||
@@ -44,7 +51,10 @@ final class PoliticaReintentos {
     _ => true,
   };
 
-  /// Sin red no tiene sentido seguir ni gastar intentos.
+  /// Sin red (o con la cuota agotada) no tiene sentido seguir ni gastar
+  /// intentos: se reprograma y se detiene la pasada.
   bool esFaltaDeRed(Failure failure) =>
-      failure is SinConexionFailure || failure is TiempoAgotadoFailure;
+      failure is SinConexionFailure ||
+      failure is TiempoAgotadoFailure ||
+      failure is LimiteDeUsoFailure;
 }

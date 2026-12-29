@@ -51,6 +51,18 @@ final class SincronizacionRepositoryImpl implements SincronizacionRepository {
   }
 
   @override
+  Future<Resultado<void>> adelantarReintentosDeRed(String usuarioId) {
+    _sincronizador.olvidarTimeouts();
+    return ejecutarLocal(
+      () => _cola.adelantarReintentosDeRed(usuarioId, _reloj.ahoraUtc()),
+    );
+  }
+
+  @override
+  Future<Resultado<DateTime?>> proximoVencimiento(String usuarioId) =>
+      ejecutarLocal(() => _cola.proximoVencimiento(usuarioId));
+
+  @override
   Stream<int> observarPendientes(String usuarioId) =>
       _cola.observarTotal(usuarioId);
 

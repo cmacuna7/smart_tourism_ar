@@ -272,10 +272,10 @@ Operaciones de datos (contrato lógico sobre Firestore):
 
 | Operación | Autenticación | Autorización | Idempotencia | Paginación | Versionado |
 |---|---|---|---|---|---|
-| Leer catálogo (incremental) | Firebase Auth | Cualquier usuario autenticado | Lectura segura | `where fechaActualizacionUtc > cursor`, `orderBy fechaActualizacionUtc`, `limit 100` por lote, repetir hasta agotar | Campo `version` del documento |
+| Leer catálogo (incremental) | Firebase Auth | Cualquier usuario autenticado | Lectura segura | `orderBy fechaActualizacionUtc, orderBy __name__`, `where fechaActualizacionUtc >= desde`, cursor compuesto `(fechaActualizacionUtc, id)` con `startAfterDocument` (un lote de siembra comparte fecha: un cursor solo por fecha perdería documentos), `limit 100` por lote, repetir hasta agotar; los documentos inválidos se omiten y se registran sin datos | Campo `version` del documento |
 | Escribir atractivo | Firebase Auth | Solo `rol == administrador` (reglas) | `set` con id fijo (slug); la versión impide doble aplicación | n/a | `version` debe ser `anterior + 1` |
 | Crear `Visita` o `Reconocimiento` | Firebase Auth | Propietario | id UUID del cliente; reintento con datos idénticos aceptado | Historial: `orderBy fechaUtc desc`, `limit` 20 (máx. 50), cursor `startAfter` | n/a |
-| Crear o borrar `Favorito` | Firebase Auth | Propietario | id = `atractivoId`; crear dos veces es inocuo; borrar un inexistente es inocuo | `orderBy fechaUtc desc`, `limit` 50 | n/a |
+| Crear o borrar `Favorito` | Firebase Auth | Propietario | id = `atractivoId`; crear dos veces es inocuo; borrar un inexistente es inocuo. Gana la última escritura por `fechaUtc`: lo resuelve el cliente con una transacción (lee y compara): un alta escribe si el documento no existe o su fecha es anterior (una baja antigua no puede borrar un alta más nueva); una baja con fecha anterior a la remota pierde y se alinea lo local solo si su entrada de cola sigue vigente. Las reglas aceptan crear un documento válido, reescribirlo idéntico, **reemplazarlo por otro válido con `fechaUtc` estrictamente posterior** y borrarlo | `orderBy fechaUtc desc`, `limit` 50 | n/a |
 
 ### 3.2 Índices
 
@@ -293,131 +293,28 @@ El filtrado por texto y categoría del catálogo se hace en SQLite, por lo que n
 
 Principios: denegado por defecto; el usuario accede solo a sus subcolecciones; el catálogo solo se edita con rol administrador validado en servidor (CLAUDE.md sección 11). El rol se lee de `usuarios/{uid}.rol` (S-05, P-08).
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
+La **única fuente** de las reglas es [`firebase/firestore.rules`](../firebase/firestore.rules); este documento ya no las copia (evita divergencias). Resumen de lo que hacen, con sus pruebas en `firebase/pruebas-reglas/test/`:
 
-    // ---------- Funciones auxiliares ----------
-    function autenticado() { return request.auth != null; }
-    function esPropietario(uid) { return autenticado() && request.auth.uid == uid; }
-    function esAdmin() {
-      return autenticado()
-        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == 'administrador';
-    }
-    function sinCambios() { return request.resource.data == resource.data; } // reintento idempotente
-    function texto(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
-    function fechaRazonable(f) { return f is timestamp && f <= request.time + duration.value(5, 'm'); }
-    function atractivoExiste(id) { return exists(/databases/$(database)/documents/atractivos/$(id)); }
+| Ruta | Lectura (`get` / `list`) | Escritura |
+|---|---|---|
+| `usuarios/{uid}` | solo el propietario (`get`); sin `list` | crear: propietario, `rol == turista`, `correo` igual al del token; actualizar: solo `nombre`, `rol` inalterado; sin borrado |
+| `atractivos/{id}` | autenticado; `list` con `limit` <= 100 | solo administrador (`usuarios/{uid}.rol`), con validación completa del documento y `version` + 1 |
+| `usuarios/{uid}/visitas`, `favoritos`, `reconocimientos` | solo el propietario; `list` con `limit` <= 50 | propietario, con validación de campos, `atractivoId` existente y fecha razonable; visitas y reconocimientos no se modifican (solo un reintento idéntico); el favorito admite reemplazo con fecha posterior; el propietario puede borrar |
+| cualquier otra ruta | denegado | denegado |
 
-    // ---------- Usuarios ----------
-    match /usuarios/{uid} {
-      allow read: if esPropietario(uid);
-      allow create: if esPropietario(uid)
-        && request.resource.data.keys().hasOnly(['nombre', 'correo', 'rol', 'fechaCreacionUtc'])
-        && request.resource.data.rol == 'turista'
-        && texto(request.resource.data.nombre, 80)
-        && request.resource.data.correo == request.auth.token.email
-        && request.resource.data.fechaCreacionUtc == request.time;
-      allow update: if esPropietario(uid)
-        && request.resource.data.rol == resource.data.rol
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre'])
-        && texto(request.resource.data.nombre, 80);
-      allow delete: if false;
-    }
-
-    // ---------- Catálogo ----------
-    function atractivoValido(d) {
-      return d.keys().hasOnly(['nombre', 'descripcionHistorica', 'descripcionCultural', 'categoria',
-          'latitud', 'longitud', 'direccion', 'imagenes', 'contenidoAr', 'textoNarracion',
-          'etiquetaModelo', 'idioma', 'activo', 'version', 'fechaActualizacionUtc', 'actualizadoPor'])
-        && d.keys().hasAll(['nombre', 'descripcionHistorica', 'descripcionCultural', 'categoria',
-          'latitud', 'longitud', 'textoNarracion', 'idioma', 'activo', 'version',
-          'fechaActualizacionUtc', 'actualizadoPor'])
-        && texto(d.nombre, 120)
-        && texto(d.descripcionHistorica, 5000)
-        && d.descripcionCultural is string && d.descripcionCultural.size() <= 5000
-        && d.categoria in ['monumento', 'sitio_historico', 'museo', 'naturaleza', 'otro']
-        && d.latitud is number && d.latitud >= -90 && d.latitud <= 90
-        && d.longitud is number && d.longitud >= -180 && d.longitud <= 180
-        && d.textoNarracion is string && d.textoNarracion.size() <= 5000
-        && d.idioma == 'es'
-        && d.activo is bool
-        && d.version is int
-        && d.fechaActualizacionUtc == request.time
-        && d.actualizadoPor == request.auth.uid;
-    }
-
-    match /atractivos/{id} {
-      allow read: if autenticado();
-      allow create: if esAdmin()
-        && id.matches('^[a-z0-9_]{3,60}$')
-        && atractivoValido(request.resource.data)
-        && request.resource.data.version == 1;
-      allow update: if esAdmin()
-        && atractivoValido(request.resource.data)
-        && request.resource.data.version == resource.data.version + 1;
-      allow delete: if false; // baja lógica con activo = false
-    }
-
-    // ---------- Datos del usuario ----------
-    match /usuarios/{uid}/visitas/{visitaId} {
-      allow read: if esPropietario(uid);
-      allow create: if esPropietario(uid)
-        && request.resource.data.keys().hasOnly(['usuarioId', 'atractivoId', 'fechaUtc', 'origen', 'reconocimientoId'])
-        && request.resource.data.keys().hasAll(['usuarioId', 'atractivoId', 'fechaUtc', 'origen'])
-        && request.resource.data.usuarioId == uid
-        && atractivoExiste(request.resource.data.atractivoId)
-        && fechaRazonable(request.resource.data.fechaUtc)
-        && request.resource.data.origen in ['reconocimiento', 'manual', 'geolocalizacion'];
-      allow update: if esPropietario(uid) && sinCambios();
-      allow delete: if esPropietario(uid);
-    }
-
-    match /usuarios/{uid}/favoritos/{atractivoId} {
-      allow read: if esPropietario(uid);
-      allow create: if esPropietario(uid)
-        && request.resource.data.keys().hasOnly(['usuarioId', 'atractivoId', 'fechaUtc'])
-        && request.resource.data.usuarioId == uid
-        && request.resource.data.atractivoId == atractivoId
-        && atractivoExiste(atractivoId)
-        && fechaRazonable(request.resource.data.fechaUtc);
-      allow update: if esPropietario(uid) && sinCambios();
-      allow delete: if esPropietario(uid);
-    }
-
-    match /usuarios/{uid}/reconocimientos/{reconocimientoId} {
-      allow read: if esPropietario(uid);
-      allow create: if esPropietario(uid)
-        && request.resource.data.keys().hasOnly(['usuarioId', 'atractivoId', 'etiqueta', 'confianza',
-            'umbralAplicado', 'versionModelo', 'fechaUtc'])
-        && request.resource.data.usuarioId == uid
-        && atractivoExiste(request.resource.data.atractivoId)
-        && texto(request.resource.data.etiqueta, 64)
-        && request.resource.data.confianza is number
-        && request.resource.data.confianza >= 0 && request.resource.data.confianza <= 1
-        && request.resource.data.umbralAplicado is number
-        && request.resource.data.umbralAplicado >= 0 && request.resource.data.umbralAplicado <= 1
-        && texto(request.resource.data.versionModelo, 32)
-        && fechaRazonable(request.resource.data.fechaUtc);
-      allow update: if esPropietario(uid) && sinCambios();
-      allow delete: if esPropietario(uid);
-    }
-
-    // ---------- Denegado por defecto ----------
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-```
 
 Notas:
 - `esAdmin()` consulta un documento por evaluación (coste de lectura y latencia aceptables en el MVP). Alternativa con custom claims en P-08.
 - El rol no puede escalarse: la creación exige `turista` y la actualización exige `rol` inalterado; el primer administrador se asigna manualmente desde la consola.
-- `fechaUtc` de visitas y favoritos la fija el cliente (la escritura puede haberse encolado sin conexión), por eso solo se acota por arriba.
+- **Promoción del primer administrador (B-2)**: no se promueve por un correo escrito a mano. Procedimiento: la app todavía no envía el correo de verificación ni muestra el UID, así que la prueba de que la persona controla el correo se obtiene así: (1) desde la consola de Firebase (Authentication) se envía a ese correo un **restablecimiento de contraseña** y la persona lo completa (solo quien controla el buzón puede hacerlo); (2) la persona inicia sesión en la app con la nueva contraseña; (3) quien administra el proyecto comprueba que la cuenta tiene `emailVerified: true` con el Admin SDK o con `firebase auth:export` (comandos que ejecuta esa persona, no la app ni el agente) y anota el UID; (4) en Firestore, `usuarios/{UID}`, cambia `rol` a `administrador` a mano, dejando constancia (quién, cuándo, UID). Las reglas aún no exigen `email_verified` (decisión pendiente); por eso la comprobación es un paso del procedimiento y no una barrera técnica. Un administrador no puede promover a otro desde el cliente (las reglas lo niegan).
+- `fechaUtc` de visitas y favoritos la fija el cliente (la escritura puede haberse encolado sin conexión), por eso las reglas la acotan (`fechaRazonable`: no más de 5 min en el futuro y no anterior a 2020).
+- **Lecturas con límite (M-1)**: `get` y `list` están separados; `list` exige `limit` (`atractivos` <= 100; visitas, favoritos y reconocimientos <= 50) y una consulta sin límite o mayor se deniega. No hay `list` de `usuarios` ni consultas de grupo (`collectionGroup`) para nadie, administrador incluido. El cliente ya pide lotes de 100 (catálogo).
+- **Favorito (H1)**: las reglas aceptan reemplazar un favorito solo por otro válido con `fechaUtc` estrictamente posterior (o idéntico, como reintento); una fecha igual con cambios, anterior o futura (más de 5 min) se deniega. La decisión de "gana la última escritura" sigue en la transacción del cliente.
+- **Límite de expresiones**: Firestore evalúa como máximo 1000 expresiones por petición. `firestore.rules` valida las listas con expresiones regulares y sin `hasAll` redundante para que un documento máximo (10 imágenes, 5 datos, textos de 5000) quepa; hay una prueba con ese documento. Cualquier regla nueva sobre el catálogo debe volver a pasarla.
+- `atractivoId` de visitas, reconocimientos y favoritos se valida con el slug `^[a-z0-9_]{3,60}$` antes de interpolarlo en `exists()`.
 - Cada caso de estas reglas debe tener prueba con Firebase Emulator Suite (RNF-09, TC-078, TC-083).
-- Las reglas deben revisarse antes de publicar: aquí son una propuesta no ejecutada.
+- **Fuera de las reglas (I-5, I-1)**: `orden >= 0` de las imágenes no está en `firestore.rules` por el límite de expresiones; el cliente descarta los documentos con `orden` negativo (`validar_atractivo.dart`, "El orden de las imágenes no puede ser negativo"). El `offset` en consultas de `list` no se limita en las reglas: depende de App Check y se acepta como riesgo.
+- Las reglas se revisan antes de publicar y se prueban en el emulador (`firebase emulators:exec`).
 
 ### 3.4 Firebase Storage no se usa (plan Spark) y persistencia de Firestore
 
@@ -925,6 +822,8 @@ abstract class SincronizacionRepository {
   Future<Resultado<ResumenSincronizacion>> sincronizarPendientes(String usuarioId); // backoff y conflictos según 02, sección 4; ninguna excepción cruza a domain (DesconocidoFailure)
   Future<void> esperarFin(); // completa cuando termina la ejecución en curso (ya hecho si no hay); no devuelve Resultado
   Future<Resultado<void>> reintentarFallidas(String usuarioId);
+  Future<Resultado<void>> adelantarReintentosDeRed(String usuarioId); // red recuperada o vuelta a primer plano: hace vencer ya las pendiente con error de red/timeout y reactiva las fallida por timeout (< 7 días); no las de cuota ni autorización
+  Future<Resultado<DateTime?>> proximoVencimiento(String usuarioId); // menor próximo intento entre pendiente y en_proceso, o null
   Stream<int> observarPendientes(String usuarioId);
   Future<Resultado<Set<String>>> idsPendientes({required String usuarioId, required TipoEntidadSync entidad});
 }
@@ -932,7 +831,11 @@ abstract class SincronizacionRepository {
 
 Concurrencia: `sincronizarPendientes` no espera a una ejecución en curso (evita un interbloqueo si el despachador la llama): solo marca "repetir" con el usuario más reciente solicitado y devuelve 0 enviadas. Quien necesite el resultado final (p. ej. `CerrarSesion`) llama a `esperarFin()` y luego a `sincronizarPendientes`, todo dentro de su tope. Un envío en vuelo puede terminar tras el tope o tras el cierre de sesión: el despachador remoto debe ser idempotente. Una excepción del despachador cuenta como `DesconocidoFailure` recuperable (cuenta intento; llega a `fallida` tras 8). La recuperación de lo `en_proceso` ocurre una vez por proceso, en la primera pasada.
 
-Política de reintentos: espera = `min(2 s x 2^intentos, 300 s)` más jitter de hasta 20 %; máximo 8 intentos; errores no recuperables (`NoAutorizadoFailure`, `ValidacionFailure`) pasan a `fallida` sin reintentos automáticos.
+Riesgos residuales aceptados (B-7, S-13): (1) un `commit` de Firestore en vuelo puede completarse en el servidor después del timeout del cliente sin que la cola lo sepa; el reintento es idempotente (mismo id de documento, `set` y reglas por fecha), pero no hay marca de borrado remoto que lo distinga; (2) el temporizador del disparador se cancela al pasar a segundo plano (`paused`/`hidden`) y se reprograma al volver, pero una pasada ya iniciada puede terminar en segundo plano.
+
+Disparador (N-1, N-2): el temporizador usa un suelo global `min(5 s x 2^n, 300 s)` con `n` pasadas seguidas sin enviar nada (se reinicia al enviar, ante un evento de red, escritura local, sesión o primer plano); sus disparos solo envían pendientes y refrescan el catálogo si pasaron 15 minutos. Al recuperar la red las entradas `pendiente` con último error de red o timeout (no de cuota) pasan a vencer ya (RNF-08). Las `fallida` por autorización o por timeouts se reactivan una vez por arranque si tienen menos de 7 días (I-6); además, un evento de red o la vuelta de segundo plano (el evento se marca y se consume justo antes de enviar, también si había una entrada en vuelo) devuelve a `pendiente` las `fallida` por timeout, no las de autorización; se identifican por el texto de `ultimo_error` (un código estable exigiría migrar el esquema). La caché de rutas guarda la distancia a 100 m y la duración en minutos enteros (M-3); el cálculo en vivo es exacto y la lectura de caché es una estimación.
+
+Política de reintentos: espera = `min(2 s x 2^intentos, 300 s)` más jitter de hasta 20 %; máximo 8 intentos; errores no recuperables (`NoAutorizadoFailure` por `permission-denied`, `ValidacionFailure`, `DatosInvalidosFailure`) pasan a `fallida` sin reintentos automáticos, pero las `fallida` por autorización se reactivan **una vez por arranque/sesión**. `unauthenticated` y `failed-precondition` son recuperables (8 intentos); la falta de red, `resource-exhausted` (cuota; espera máxima) y los timeouts (hasta 8 seguidos por entrada) no gastan intentos y cortan la pasada; pasado el tope de timeouts la entrada cuenta como fallo normal y no bloquea a las siguientes.
 
 ### 6.8 Puertos de plataforma (domain)
 

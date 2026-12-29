@@ -26,7 +26,7 @@ class _RemotoFake implements AtractivoRemoteDataSource {
   @override
   Future<Resultado<List<AtractivoTuristico>>> obtenerLote({
     DateTime? desdeUtc,
-    String? despuesDeId,
+    CursorCatalogo? despuesDe,
     int limite = kTamanoLoteCatalogo,
   }) async {
     desdeRecibidos.add(desdeUtc);
@@ -42,8 +42,8 @@ class _RemotoFake implements AtractivoRemoteDataSource {
       (d) => desdeUtc == null || !d.fechaActualizacionUtc.isBefore(desdeUtc),
     );
     var lista = filtrados.toList();
-    if (despuesDeId != null) {
-      final indice = lista.indexWhere((d) => d.id == despuesDeId);
+    if (despuesDe != null) {
+      final indice = lista.indexWhere((d) => d.id == despuesDe.id);
       lista = lista.sublist(indice + 1);
     }
     return Exito(lista.take(limite).toList());
@@ -292,13 +292,13 @@ class _Intermitente implements AtractivoRemoteDataSource {
   @override
   Future<Resultado<List<AtractivoTuristico>>> obtenerLote({
     DateTime? desdeUtc,
-    String? despuesDeId,
+    CursorCatalogo? despuesDe,
     int limite = kTamanoLoteCatalogo,
   }) async {
     if (_debeFallar()) return const Fallo(TiempoAgotadoFailure());
     return _base.obtenerLote(
       desdeUtc: desdeUtc,
-      despuesDeId: despuesDeId,
+      despuesDe: despuesDe,
       limite: limite,
     );
   }

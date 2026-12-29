@@ -1,0 +1,203 @@
+rules_version = '2';
+
+// Reglas de seguridad de Smart Tourism AR (docs/03, sección 3.3; RNF-09).
+// Principios: denegado por defecto; cada usuario solo accede a lo suyo; el
+// catálogo solo lo edita un administrador cuyo rol se lee en el servidor
+// (usuarios/{uid}.rol). Cada regla tiene su prueba en firebase/pruebas-reglas.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Funciones auxiliares ----------
+    function autenticado() { return request.auth != null; }
+    function esPropietario(uid) { return autenticado() && request.auth.uid == uid; }
+    function esAdmin() {
+      return autenticado()
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == 'administrador';
+    }
+    // Reintento idempotente: reescribir exactamente los mismos datos.
+    function sinCambios() { return request.resource.data == resource.data; }
+    function texto(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function textoOpcional(d, campo, max) {
+      return !(campo in d) || (d[campo] is string && d[campo].size() <= max);
+    }
+    // La fecha la fija el cliente (la escritura puede haberse encolado sin
+    // conexión): se acota por arriba (reloj adelantado) y por una cota inferior
+    // de cordura.
+    function fechaRazonable(f) {
+      return f is timestamp
+        && f <= request.time + duration.value(5, 'm')
+        && f >= timestamp.date(2020, 1, 1);
+    }
+    // El id se valida con el mismo slug del catálogo antes de interpolarlo en
+    // la ruta de `exists()` (B-1): nunca se construye una ruta con texto libre.
+    function slugAtractivo(id) { return id is string && id.matches('^[a-z0-9_]{3,60}$'); }
+    function atractivoExiste(id) {
+      return slugAtractivo(id) && exists(/databases/$(database)/documents/atractivos/$(id));
+    }
+    // Límites de página de las consultas (M-1): una consulta sin `limit`, o con
+    // uno mayor, se deniega. El cliente ya pide 100 (catálogo) o 50.
+    function limiteHasta(max) { return request.query.limit <= max; }
+    function idDocumento(id) { return id.matches('^[A-Za-z0-9_-]{1,64}$'); }
+
+    // ---------- Usuarios ----------
+    // Solo `get` del propio perfil: no hay `list` de usuarios (ni siquiera para
+    // el administrador, que no necesita leer perfiles ajenos).
+    match /usuarios/{uid} {
+      allow get: if esPropietario(uid);
+      allow create: if esPropietario(uid)
+        && request.resource.data.keys().hasOnly(['nombre', 'correo', 'rol', 'fechaCreacionUtc'])
+        && request.resource.data.keys().hasAll(['nombre', 'correo', 'rol', 'fechaCreacionUtc'])
+        && request.resource.data.rol == 'turista'
+        && texto(request.resource.data.nombre, 80)
+        && request.resource.data.correo == request.auth.token.email
+        && request.resource.data.fechaCreacionUtc == request.time;
+      // Solo el nombre es editable; el rol es inmutable para el propio usuario.
+      allow update: if esPropietario(uid)
+        && request.resource.data.rol == resource.data.rol
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre'])
+        && texto(request.resource.data.nombre, 80);
+      allow delete: if false;
+    }
+
+    // ---------- Catálogo ----------
+    // Las reglas de Firestore evalúan como máximo 1000 expresiones por petición:
+    // las funciones de elementos de lista usan una expresión regular (RE2) en
+    // lugar de varias comparaciones para que un documento máximo válido (10
+    // imágenes, 5 datos, textos de 5000) quepa en el límite; una prueba lo
+    // comprueba. Un valor que no es texto hace fallar `matches` (y deniega).
+    function urlHttps(u) { return u.matches('^https://.{1,492}$'); }
+    function imagenOk(i) {
+      return i.keys().hasOnly(['orden', 'rutaAsset', 'url'])
+        && i.size() >= 2
+        && i.orden is int
+        && i.get('rutaAsset', 'x').matches('^.{1,200}$')
+        && urlHttps(i.get('url', 'https://x'));
+    }
+    function imagenEn(l, n) { return l.size() <= n || imagenOk(l[n]); }
+    function imagenesOk(l) {
+      return l is list && l.size() <= 10
+        && imagenEn(l, 0) && imagenEn(l, 1) && imagenEn(l, 2) && imagenEn(l, 3) && imagenEn(l, 4)
+        && imagenEn(l, 5) && imagenEn(l, 6) && imagenEn(l, 7) && imagenEn(l, 8) && imagenEn(l, 9);
+    }
+    function datoEn(l, n) { return l.size() <= n || l[n].matches('^.{0,140}$'); }
+    function contenidoArOk(c) {
+      return c.keys().hasOnly(['titulo', 'datosClave', 'modelo3dUrl'])
+        && texto(c.titulo, 120)
+        && c.datosClave is list && c.datosClave.size() <= 5
+        && datoEn(c.datosClave, 0) && datoEn(c.datosClave, 1) && datoEn(c.datosClave, 2)
+        && datoEn(c.datosClave, 3) && datoEn(c.datosClave, 4)
+        && (!('modelo3dUrl' in c) || urlHttps(c.modelo3dUrl));
+    }
+    function atractivoValido(d) {
+      return d.keys().hasOnly(['nombre', 'descripcionHistorica', 'descripcionCultural', 'categoria',
+          'latitud', 'longitud', 'direccion', 'imagenes', 'contenidoAr', 'textoNarracion',
+          'etiquetaModelo', 'idioma', 'activo', 'version', 'fechaActualizacionUtc', 'actualizadoPor'])
+        // Los campos obligatorios se leen sin condición más abajo: si falta uno,
+        // la evaluación falla y se deniega (por eso no hay un `hasAll`, que
+        // gastaría expresiones del límite de 1000).
+        && texto(d.nombre, 120)
+        && texto(d.descripcionHistorica, 5000)
+        && d.descripcionCultural is string && d.descripcionCultural.size() <= 5000
+        && d.categoria in ['monumento', 'sitio_historico', 'museo', 'naturaleza', 'otro']
+        && d.latitud is number && d.latitud >= -90 && d.latitud <= 90
+        && d.longitud is number && d.longitud >= -180 && d.longitud <= 180
+        && textoOpcional(d, 'direccion', 200)
+        && textoOpcional(d, 'etiquetaModelo', 64)
+        && (!('imagenes' in d) || imagenesOk(d.imagenes))
+        && (!('contenidoAr' in d) || contenidoArOk(d.contenidoAr))
+        && d.textoNarracion is string && d.textoNarracion.size() <= 5000
+        && d.idioma == 'es'
+        && d.activo is bool
+        && d.version is int && d.version >= 1
+        && d.fechaActualizacionUtc == request.time
+        && d.actualizadoPor == request.auth.uid;
+    }
+
+    match /atractivos/{id} {
+      allow get: if autenticado();
+      allow list: if autenticado() && limiteHasta(100);
+      allow create: if esAdmin()
+        && id.matches('^[a-z0-9_]{3,60}$')
+        && atractivoValido(request.resource.data)
+        && request.resource.data.version == 1;
+      // Control optimista: la versión solo avanza de uno en uno.
+      allow update: if esAdmin()
+        && atractivoValido(request.resource.data)
+        && request.resource.data.version == resource.data.version + 1;
+      allow delete: if false; // baja lógica con activo = false
+    }
+
+    // ---------- Datos del usuario ----------
+    match /usuarios/{uid}/visitas/{visitaId} {
+      allow get: if esPropietario(uid);
+      allow list: if esPropietario(uid) && limiteHasta(50);
+      allow create: if esPropietario(uid)
+        && idDocumento(visitaId)
+        && request.resource.data.keys().hasOnly(['usuarioId', 'atractivoId', 'fechaUtc', 'origen', 'reconocimientoId'])
+        && request.resource.data.keys().hasAll(['usuarioId', 'atractivoId', 'fechaUtc', 'origen'])
+        && request.resource.data.usuarioId == uid
+        && texto(request.resource.data.atractivoId, 60)
+        && atractivoExiste(request.resource.data.atractivoId)
+        && fechaRazonable(request.resource.data.fechaUtc)
+        && request.resource.data.origen in ['reconocimiento', 'manual', 'geolocalizacion']
+        && (!('reconocimientoId' in request.resource.data) || texto(request.resource.data.reconocimientoId, 64));
+      allow update: if esPropietario(uid) && sinCambios();
+      allow delete: if esPropietario(uid);
+    }
+
+    // Favorito: el id del documento es el atractivoId. La regla de "gana la
+    // última escritura" (plan 5.2) la aplica el cliente en una transacción con
+    // lectura previa; las reglas son la barrera del servidor: crear un
+    // documento válido, reescribirlo idéntico (reintento) o reemplazarlo solo
+    // por uno válido con `fechaUtc` estrictamente posterior (un alta más nueva
+    // sustituye a otra anterior, H1), y borrarlo.
+    function favoritoValido(uid, atractivoId, d) {
+      return d.keys().hasOnly(['usuarioId', 'atractivoId', 'fechaUtc'])
+        && d.keys().hasAll(['usuarioId', 'atractivoId', 'fechaUtc'])
+        && d.usuarioId == uid
+        && d.atractivoId == atractivoId
+        && atractivoExiste(atractivoId)
+        && fechaRazonable(d.fechaUtc);
+    }
+
+    match /usuarios/{uid}/favoritos/{atractivoId} {
+      allow get: if esPropietario(uid);
+      allow list: if esPropietario(uid) && limiteHasta(50);
+      allow create: if esPropietario(uid)
+        && favoritoValido(uid, atractivoId, request.resource.data);
+      allow update: if esPropietario(uid)
+        && (sinCambios()
+          || (favoritoValido(uid, atractivoId, request.resource.data)
+            && request.resource.data.fechaUtc > resource.data.fechaUtc));
+      allow delete: if esPropietario(uid);
+    }
+
+    match /usuarios/{uid}/reconocimientos/{reconocimientoId} {
+      allow get: if esPropietario(uid);
+      allow list: if esPropietario(uid) && limiteHasta(50);
+      allow create: if esPropietario(uid)
+        && idDocumento(reconocimientoId)
+        && request.resource.data.keys().hasOnly(['usuarioId', 'atractivoId', 'etiqueta', 'confianza',
+            'umbralAplicado', 'versionModelo', 'fechaUtc'])
+        && request.resource.data.keys().hasAll(['usuarioId', 'atractivoId', 'etiqueta', 'confianza',
+            'umbralAplicado', 'versionModelo', 'fechaUtc'])
+        && request.resource.data.usuarioId == uid
+        && texto(request.resource.data.atractivoId, 60)
+        && atractivoExiste(request.resource.data.atractivoId)
+        && texto(request.resource.data.etiqueta, 64)
+        && request.resource.data.confianza is number
+        && request.resource.data.confianza >= 0 && request.resource.data.confianza <= 1
+        && request.resource.data.umbralAplicado is number
+        && request.resource.data.umbralAplicado >= 0 && request.resource.data.umbralAplicado <= 1
+        && texto(request.resource.data.versionModelo, 32)
+        && fechaRazonable(request.resource.data.fechaUtc);
+      allow update: if esPropietario(uid) && sinCambios();
+      allow delete: if esPropietario(uid);
+    }
+
+    // ---------- Denegado por defecto ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

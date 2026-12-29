@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:smart_tourism_ar/core/errors/failure.dart';
 import 'package:smart_tourism_ar/core/errors/resultado.dart';
+import 'package:smart_tourism_ar/features/sincronizacion/domain/usecases/adelantar_reintentos_de_red.dart';
 import 'package:smart_tourism_ar/features/sincronizacion/domain/usecases/observar_pendientes.dart';
 import 'package:smart_tourism_ar/features/sincronizacion/domain/usecases/reintentar_fallidas.dart';
 import 'package:smart_tourism_ar/features/sincronizacion/domain/usecases/sincronizar_pendientes.dart';
@@ -50,6 +51,22 @@ void main() {
     test('sin sesión no está autorizado', () async {
       when(() => auth.usuarioActual).thenReturn(null);
       final resultado = await ReintentarFallidas(auth, sync)();
+      expect((resultado as Fallo).failure, isA<NoAutorizadoFailure>());
+    });
+  });
+
+  group('AdelantarReintentosDeRed', () {
+    test('delega para el usuario actual', () async {
+      when(() => sync.adelantarReintentosDeRed('u1'))
+          .thenAnswer((_) async => const Exito(null));
+
+      expect(await AdelantarReintentosDeRed(auth, sync)(), isA<Exito<void>>());
+      verify(() => sync.adelantarReintentosDeRed('u1')).called(1);
+    });
+
+    test('sin sesión no está autorizado', () async {
+      when(() => auth.usuarioActual).thenReturn(null);
+      final resultado = await AdelantarReintentosDeRed(auth, sync)();
       expect((resultado as Fallo).failure, isA<NoAutorizadoFailure>());
     });
   });

@@ -67,9 +67,11 @@ void main() {
         perfil: PerfilRuta.aPie,
       )) as Exito<Ruta?>).valor!;
 
-      expect(ruta.distanciaMetros, 1234);
+      expect(ruta.distanciaMetros, 1200);
       expect(ruta.destino, atractivoPrueba().ubicacion);
-      expect(ruta.geometria, hasLength(2));
+      // Corrección de expectativa M-3: el primer punto de la geometría era el
+      // origen exacto; ahora se recorta (queda solo el destino).
+      expect(ruta.geometria, hasLength(1));
       expect(ruta.geometria.last.latitud, -0.2150);
       expect(ruta.perfil, PerfilRuta.aPie);
     },
@@ -95,6 +97,74 @@ void main() {
     await repo.calcularRuta(_solicitud(perfil: PerfilRuta.enCoche));
     expect(await entorno.filas(TablaRutaCache.tabla), hasLength(2));
   });
+
+  test('M-3: geometria.first guardada no revela el origen exacto', () async {
+    const origen = Coordenada(latitud: -0.22345, longitud: -78.51267);
+    // ~11 m por cada 0,0001 grados de latitud.
+    remoto.respuesta = Exito(
+      Ruta(
+        id: 'ruta_larga',
+        usuarioId: 'u1',
+        atractivoDestinoId: 'atractivo_uno',
+        origen: origen,
+        destino: const Coordenada(latitud: -0.2150, longitud: -78.5075),
+        distanciaMetros: 1234,
+        duracionSegundos: 900,
+        perfil: PerfilRuta.aPie,
+        geometria: const [
+          origen,
+          Coordenada(latitud: -0.22335, longitud: -78.51267), // ~11 m
+          Coordenada(latitud: -0.22255, longitud: -78.51267), // ~100 m
+          Coordenada(latitud: -0.22145, longitud: -78.51267), // ~210 m
+          Coordenada(latitud: -0.2150, longitud: -78.5075),
+        ],
+        fechaCalculoUtc: kAhoraPrueba,
+      ),
+    );
+    await repo.calcularRuta(_solicitud());
+
+    final guardada = ((await repo.obtenerUltimaRuta(
+      usuarioId: 'u1',
+      atractivoId: 'atractivo_uno',
+      perfil: PerfilRuta.aPie,
+    )) as Exito<Ruta?>).valor!;
+
+    expect(guardada.geometria, hasLength(2));
+    expect(guardada.geometria.first.latitud, -0.22145);
+    expect(guardada.geometria.contains(origen), isFalse);
+  });
+
+  test(
+    'M-3: con todos los puntos cerca del origen se conserva el destino',
+    () async {
+      const origen = Coordenada(latitud: -0.22345, longitud: -78.51267);
+      final fila = RutaModel.aMap(
+        Ruta(
+          id: 'r',
+          atractivoDestinoId: 'atractivo_uno',
+          origen: origen,
+          destino: const Coordenada(latitud: -0.22340, longitud: -78.51267),
+          distanciaMetros: 5,
+          duracionSegundos: 4,
+          perfil: PerfilRuta.aPie,
+          geometria: const [
+            origen,
+            Coordenada(latitud: -0.22340, longitud: -78.51267),
+          ],
+          fechaCalculoUtc: kAhoraPrueba,
+        ),
+        usuarioId: 'u1',
+      );
+
+      final guardada = RutaModel.geometriaDeJson(
+        fila[TablaRutaCache.geometria]! as String,
+      );
+
+      expect(guardada, [
+        const Coordenada(latitud: -0.22340, longitud: -78.51267),
+      ]);
+    },
+  );
 
   test('si el servicio falla, propaga el fallo y no toca la caché', () async {
     remoto.respuesta = const Fallo(SinConexionFailure());

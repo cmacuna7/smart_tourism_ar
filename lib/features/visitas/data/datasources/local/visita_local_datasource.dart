@@ -52,7 +52,7 @@ final class VisitaLocalDataSource {
       await _cola.reemplazarEn(txn, _entradaCrear(visita));
       return true;
     });
-    if (insertada) _cola.avisarCambio();
+    if (insertada) _cola.avisarEscritura();
     return insertada;
   }
 
@@ -125,7 +125,7 @@ final class VisitaLocalDataSource {
       );
       return true;
     });
-    if (borrada) _cola.avisarCambio();
+    if (borrada) _cola.avisarEscritura();
   }
 
   List<Object?> _valoresInsercion(Visita v) {

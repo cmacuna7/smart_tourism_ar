@@ -1,0 +1,17 @@
+{
+  "name": "smart-tourism-ar-pruebas-reglas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pruebas de las reglas de seguridad de Firestore con el emulador (RNF-09).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.5.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

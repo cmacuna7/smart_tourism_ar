@@ -19,6 +19,14 @@ void main() {
   });
 
   group('validarCorreo', () {
+    test('I-5: admite 254 caracteres y rechaza 255', () {
+      const resto = '@correo.ec';
+      final en254 = '${'a' * (254 - resto.length)}$resto';
+      expect(en254.length, 254);
+      expect(validarCorreo(en254), isNull);
+      expect(validarCorreo('a$en254'), 'Correo no válido');
+    });
+
     test('acepta un correo válido', () {
       expect(validarCorreo('ana@correo.ec'), isNull);
     });

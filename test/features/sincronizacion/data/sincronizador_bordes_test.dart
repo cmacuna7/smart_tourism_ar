@@ -93,7 +93,9 @@ void main() {
       }
       expect(
         [...noRecuperables, ...recuperables].where(politica.esFaltaDeRed),
-        hasLength(2),
+        // H4: SinConexion, TiempoAgotado y LimiteDeUso (cuota) no gastan
+        // intentos.
+        hasLength(3),
       );
     });
   });

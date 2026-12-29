@@ -54,3 +54,21 @@ key.properties
 google-services.json
 .env
 firebase_options.dart
+
+# Claves de cuentas de servicio y credenciales de Firebase Admin (nunca versionar)
+*serviceAccount*.json
+*-adminsdk-*.json
+*service-account*.json
+.firebase/
+firebase-debug.log*
+firestore-debug.log
+ui-debug.log
+
+# Node (pruebas de reglas y script de semilla)
+node_modules/
+
+# Claves y credenciales adicionales (nunca versionar)
+smart-tourism-ar-*.json
+*.p12
+*.pem
+.env.*

@@ -34,7 +34,7 @@ final class ReconocimientoLocalDataSource {
       await _cola.reemplazarEn(txn, _entradaDe(reconocimiento));
       return true;
     });
-    if (insertado) _cola.avisarCambio();
+    if (insertado) _cola.avisarEscritura();
   }
 
   Future<Pagina<Reconocimiento>> listar({

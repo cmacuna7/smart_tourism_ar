@@ -4,4 +4,9 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- Solo debug: permite el tráfico en claro hacia los emuladores de
+         Firebase (ver res/xml/network_security_config.xml). El manifiesto
+         principal mantiene usesCleartextTraffic=false. -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>

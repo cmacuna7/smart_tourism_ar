@@ -2,6 +2,8 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    // Configuración de Firebase desde google-services.json (sin firebase_options.dart).
+    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -11,6 +13,16 @@ val keyPropertiesFile = rootProject.file("key.properties")
 val keyProperties = Properties()
 if (keyPropertiesFile.exists()) {
     keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+}
+
+val permitirFirmaDebug = providers.gradleProperty("permitirFirmaDebug").orNull == "true"
+if (permitirFirmaDebug) {
+    // I-4: que la firma de debug en un release nunca pase desapercibida (por
+    // ejemplo, si la propiedad quedó en ~/.gradle/gradle.properties).
+    logger.warn(
+        "ADVERTENCIA: permitirFirmaDebug=true; el APK de release se firmara con la clave de " +
+            "DEBUG si no existe android/key.properties. No distribuir este APK.",
+    )
 }
 
 android {
@@ -46,14 +58,35 @@ android {
 
     buildTypes {
         release {
-            // Sin key.properties se firma con la clave de debug solo para desarrollo local.
-            signingConfig = if (keyPropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Con key.properties se firma con la clave de release. Sin él, solo
+            // se firma con la de debug si se pide de forma explícita
+            // (-PpermitirFirmaDebug=true); en otro caso `validarFirmaRelease`
+            // aborta el build para no publicar un APK firmado con debug (B-9).
+            signingConfig = when {
+                keyPropertiesFile.exists() -> signingConfigs.getByName("release")
+                permitirFirmaDebug -> signingConfigs.getByName("debug")
+                else -> null
             }
         }
     }
+}
+
+// B-9: `flutter build apk --release` sin key.properties debe FALLAR salvo con
+// `--android-project-arg=permitirFirmaDebug=true` (o -PpermitirFirmaDebug=true
+// al invocar Gradle). Los builds de debug no se ven afectados.
+val validarFirmaRelease by tasks.registering {
+    doLast {
+        if (!keyPropertiesFile.exists() && !permitirFirmaDebug) {
+            throw GradleException(
+                "Falta android/key.properties: el APK de release no se firma con la clave de " +
+                    "debug. Crea key.properties o, solo para pruebas locales, añade " +
+                    "-PpermitirFirmaDebug=true.",
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(validarFirmaRelease)
 }
 
 kotlin {

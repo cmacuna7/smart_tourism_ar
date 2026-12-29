@@ -11,4 +11,7 @@ final class RelojFijo implements Reloj {
   DateTime ahoraUtc() => _ahora;
 
   void avanzar(Duration duracion) => _ahora = _ahora.add(duracion);
+
+  /// Fija el instante (también hacia atrás, p. ej. un cambio de hora del reloj).
+  void fijar(DateTime instanteUtc) => _ahora = instanteUtc;
 }

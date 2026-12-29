@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:smart_tourism_ar/core/data/bd/conversiones_sql.dart';
 import 'package:smart_tourism_ar/core/data/bd/ejecucion_local.dart';
 import 'package:smart_tourism_ar/core/data/bd/fechas_sqlite.dart';
 import 'package:smart_tourism_ar/core/data/bd/paginacion_sql.dart';
@@ -29,20 +30,91 @@ final class FavoritoLocalDataSource {
   final ColaSincronizacionLocalDataSource _cola;
 
   /// Marca el favorito y encola `crear`; si ya existía no hace nada.
+  /// La fecha del alta nunca queda por detrás de una baja pendiente de la misma
+  /// entidad (+1 ms): si el reloj retrocedió, o la baja ya está en vuelo, el
+  /// servidor ordena el alta después de la baja (hallazgo N3).
   Future<void> marcar(Favorito favorito) async {
     final cambiado = await _db.transaction((txn) async {
+      final efectivo = await _conFechaPosteriorALaBaja(txn, favorito);
       await txn.execute(_sqlInsertarSiNoExiste, [
-        favorito.usuarioId,
-        favorito.atractivoId,
-        fechaASql(favorito.fechaUtc),
-        favorito.usuarioId,
-        favorito.atractivoId,
+        efectivo.usuarioId,
+        efectivo.atractivoId,
+        fechaASql(efectivo.fechaUtc),
+        efectivo.usuarioId,
+        efectivo.atractivoId,
       ]);
       if (await filasAfectadas(txn) == 0) return false;
-      await _cola.reemplazarEn(txn, _entrada(favorito, OperacionSync.crear));
+      await _cola.reemplazarEn(
+        txn,
+        _entrada(efectivo, OperacionSync.crear, vencimiento: favorito.fechaUtc),
+      );
       return true;
     });
-    if (cambiado) _cola.avisarCambio();
+    if (cambiado) _cola.avisarEscritura();
+  }
+
+  Future<Favorito> _conFechaPosteriorALaBaja(
+    DatabaseExecutor txn,
+    Favorito favorito,
+  ) async {
+    final payload = await _cola.payloadEn(
+      txn,
+      usuarioId: favorito.usuarioId,
+      entidad: TipoEntidadSync.favorito,
+      entidadId: favorito.atractivoId,
+      operacion: OperacionSync.eliminar,
+    );
+    if (payload == null) return favorito;
+    final baja = fechaDeSql(
+      (jsonDecode(payload) as Map<String, Object?>)['fechaUtc']! as String,
+    );
+    return Favorito(
+      usuarioId: favorito.usuarioId,
+      atractivoId: favorito.atractivoId,
+      fechaUtc: _noAnterior(favorito.fechaUtc, baja),
+    );
+  }
+
+  /// El servidor conserva un favorito más reciente que la baja local: lo
+  /// restituye en SQLite sin encolar nada (ya está en el servidor).
+  ///
+  /// Solo procede si la entrada de cola [entradaId] que originó la baja sigue
+  /// `en_proceso` (comprobado en la misma transacción): si el usuario marcó o
+  /// desmarcó mientras la baja estaba en vuelo, la entrada fue sustituida y el
+  /// estado local ya es el que el usuario quiso (hallazgo H2). Tampoco hace
+  /// nada si el atractivo no está en la base local (la clave foránea lo
+  /// impediría) ni si el favorito ya existe.
+  Future<void> alinearDesdeServidor(Favorito remoto, int entradaId) async {
+    final restituido = await _db.transaction((txn) async {
+      if (!await _entradaVigente(txn, entradaId)) return false;
+      if (!await _atractivoLocal(txn, remoto.atractivoId)) return false;
+      await txn.execute(_sqlInsertarSiNoExiste, [
+        remoto.usuarioId,
+        remoto.atractivoId,
+        fechaASql(remoto.fechaUtc),
+        remoto.usuarioId,
+        remoto.atractivoId,
+      ]);
+      return await filasAfectadas(txn) > 0;
+    });
+    if (restituido) _cola.avisarCambio();
+  }
+
+  Future<bool> _entradaVigente(DatabaseExecutor txn, int entradaId) async {
+    final filas = await txn.rawQuery(
+      'SELECT 1 FROM ${TablaCola.tabla} '
+      'WHERE ${TablaCola.id} = ? AND ${TablaCola.estado} = ?',
+      [entradaId, enumASql(EstadoCola.enProceso)],
+    );
+    return filas.isNotEmpty;
+  }
+
+  Future<bool> _atractivoLocal(DatabaseExecutor txn, String atractivoId) async {
+    final filas = await txn.rawQuery(
+      'SELECT 1 FROM ${TablaAtractivo.tabla} WHERE ${TablaAtractivo.id} = ?',
+      [atractivoId],
+    );
+    return filas.isNotEmpty;
   }
 
   /// Quita el favorito y encola `eliminar`; si no existía no hace nada.
@@ -82,7 +154,7 @@ final class FavoritoLocalDataSource {
       );
       return true;
     });
-    if (cambiado) _cola.avisarCambio();
+    if (cambiado) _cola.avisarEscritura();
   }
 
   /// `max(ahora, marca + 1 ms)`.

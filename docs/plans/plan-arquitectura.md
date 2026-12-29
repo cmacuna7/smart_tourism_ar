@@ -457,11 +457,11 @@ Rendimiento AR (RNF-22): el panel es una **imagen estática**, que se vuelve a g
 | Recuperación tras un cierre inesperado | Al arrancar: `UPDATE cola SET estado='pendiente' WHERE estado='en_proceso'` | Hay un solo proceso escritor |
 | Upsert del catálogo | Por lote, en una transacción: `INSERT OR IGNORE` + `UPDATE … WHERE id=? AND version <= ?` + reemplazo de `atractivo_imagen` + **avance del cursor en la misma transacción** | No hay `UPSERT` en SQLite 3.9 (API 24) [NV]. **Nunca `INSERT OR REPLACE`** en `atractivo` ni en `usuario`: el `REPLACE` borra la fila y dispara `CASCADE`/`RESTRICT` sobre visitas y favoritos |
 | Remoto: Visita o Reconocimiento | `doc(uuid).set(payload)` con un *payload* determinista leído de la cola (fechas en ms) | Reintento idempotente: las reglas aceptan `update` solo si `sinCambios()` [Doc 03 §3.3] |
-| Remoto: Favorito | `runTransaction`: `get`. Para `crear`: si existe, se alinea lo local; si no, `set`. Para `eliminar`: si el remoto tiene una `fechaUtc` posterior, se alinea lo local y no se borra; si no, `delete` | Las reglas prohíben `update` con datos distintos, por eso un `set` ciego fallaría con `permission-denied`, que es ambiguo. Sin transacción SQLite abierta |
+| Remoto: Favorito | `runTransaction` con lectura previa y comprobación de vigencia tras el `get` (bandera activada por el timeout: una transacción vencida no escribe, H3). Para `crear`: `set` si el documento no existe **o** su `fechaUtc` es anterior a la del alta (un alta más nueva reemplaza; una baja antigua no puede borrar un alta más nueva, H1); si la remota es igual o posterior, no se escribe. Para `eliminar`: si el remoto tiene una `fechaUtc` posterior, la baja pierde y se alinea lo local **solo si la entrada de cola que la originó sigue `en_proceso`** (comprobado en la misma transacción SQLite, H2); si el alineamiento local falla se devuelve un fallo recuperable (no se silencia); si no, `delete` | Las reglas aceptan el reemplazo solo con una `fechaUtc` estrictamente posterior; un `set` ciego con fecha anterior fallaría con `permission-denied`, que es ambiguo. Sin transacción SQLite abierta |
 | Remoto: edición de admin (RF-09-E07) | `runTransaction` que lee `version`; si no coincide con la esperada, `ConflictoFailure`; las reglas (`version == anterior + 1`) son la última barrera | Control optimista |
-| Reintentos de la cola | `min(2 s × 2^intentos, 300 s)` + *jitter* de hasta el 20 %, máximo 8 intentos; `NoAutorizado` y `Validacion` pasan a `fallida` sin reintentos [Doc RNF-08] | Acotados y solo para operaciones idempotentes |
+| Reintentos de la cola | `min(2 s × 2^intentos, 300 s)` + *jitter* de hasta el 20 %, máximo 8 intentos. Recuperables: `unavailable`, `deadline-exceeded`, `resource-exhausted`, `aborted`, `internal`, y desde H4 también `unauthenticated` y `failed-precondition`. `permission-denied`, `invalid-argument` y `Validacion` pasan a `fallida`; las `fallida` por autorización o por timeout (menos de 7 días) se reactivan **una vez por arranque/sesión** (p. ej. una visita con fecha adelantada que luego entra) y, ante un evento de red o al volver de segundo plano, las `fallida` por timeout y las `pendiente` con error de red o timeout vuelven a vencer ya (no las de cuota ni las de autorización). Sin red y `resource-exhausted` no gastan intentos (se reprograma y se corta la pasada; la cuota espera el máximo). Los timeouts se cuentan aparte (tope 8) y después cuentan como fallo normal, sin bloquear a las demás entradas (H15) [Doc RNF-08] | Acotados y solo para operaciones idempotentes |
 | Reintentos de OSRM | Un único reintento tras 1 s, solo ante timeout o 5xx; ninguno ante 4xx ni 429 [Doc] | `GET` seguro |
-| Timeouts de Firestore | `.timeout(10 s)` en cada llamada remota del sincronizador y del refresco | Con la persistencia desactivada, `set` falla rápido sin red; el timeout cubre redes lentas |
+| Timeouts de Firestore | `.timeout(10 s)` en cada llamada remota del sincronizador y del refresco | Con la persistencia desactivada, `set` puede quedar pendiente hasta la confirmación del servidor; el timeout lo acota |
 | Persistencia de Firestore | `Settings(persistenceEnabled: false)` [C7] | Evita dos colas (la del SDK y la de SQLite), escrituras fantasma tras cerrar sesión y `await` que no terminan nunca sin red. SQLite es el requisito de offline (CLAUDE.md §9) |
 
 Nivel de aislamiento: `sqflite` serializa las operaciones sobre una sola conexión (`singleInstance` [C7]), así que no hacen falta niveles de aislamiento adicionales.
@@ -477,7 +477,9 @@ Nivel de aislamiento: `sqflite` serializa las operaciones sobre una sola conexi�
 Disparadores de sincronización de pendientes (S-13: solo en primer plano):
 - arranque y vuelta a primer plano;
 - `MonitorConectividad` que pasa de sin red a con red, recordando que no garantiza internet [C7];
-- después de cada escritura local, si hay conexión.
+- después de cada escritura local, si hay conexión;
+- al vencer el próximo reintento pendiente: **un único temporizador** (cancelable) al menor `proximo_intento_utc` de la cola, con una espera mínima de 5 s que crece con un backoff global `min(5 s x 2^n, 300 s)` tras `n` pasadas seguidas sin enviar nada (se reinicia al enviar o ante un evento de sesión, red, escritura o primer plano); si falla la lectura de la cola o no hay red al vencer, se reprograma al suelo del backoff;
+- la marca de "en curso" del disparador se activa antes de cualquier `await`; una petición que llega durante la tarea se atiende después, en serie (no se pierde ni se solapa); los cambios de transporte de red (wifi a datos móviles) también disparan (H5).
 
 El `CoordinadorSincronizacionViewModel` vive en el shell, con `keepAlive`.
 
@@ -579,12 +581,12 @@ final obtenerCatalogoProvider = Provider<ObtenerCatalogo>(
 
 | Área | Medida |
 |---|---|
-| Reglas | Se despliega `firestore.rules` de 03 §3.3 (sin `storage.rules`: no se usa Storage): denegado por defecto, propietario por `uid`, admin por `get()`, validación de campos y `version`. Cada regla tiene pruebas en el emulador (TC-078, TC-083, TC-085, TC-109). |
+| Reglas | Se despliega `firebase/firestore.rules` (única fuente; 03 §3.3 solo lo resume) (sin `storage.rules`: no se usa Storage): denegado por defecto, propietario por `uid`, admin por `get()`, validación de campos y `version`. Cada regla tiene pruebas en el emulador (TC-078, TC-083, TC-085, TC-109). |
 | Secretos | Van en `.gitignore`: `google-services.json`, `key.properties`, `*.jks`/`*.keystore`, credenciales de servicio. **No se usa `firebase_options.dart`** [Rec]: en Android, `Firebase.initializeApp()` lee la configuración del plugin `google-services`. La clave de API se restringe por paquete y SHA-1. gitleaks se ejecuta en CI (RNF-10) |
 | Transporte | `usesCleartextTraffic=false` y `network_security_config`. El tráfico en claro solo está permitido hacia `10.0.2.2`, en el manifiesto de *debug* (emuladores) |
 | Permisos | Se piden en el momento de uso, con explicación previa (organism `ExplicacionPermiso`). Se gestionan la denegación y la denegación permanente con `openAppSettings` [C7]. Sin ubicación en segundo plano |
-| Datos personales (RNF-11) | Las imágenes de la cámara se procesan en memoria y nunca se guardan. No se registran correos, tokens, uid ni coordenadas exactas. El origen en `ruta_cache` se redondea a 3 decimales. SQLite no guarda el correo |
-| Logs | `Registro` aplica redacción por lista negra de claves (`correo`, `token`, `lat`, `lon`, `uid`) y no tiene `toString` de entidades con PII. Prueba TC-111 |
+| Datos personales (RNF-11) | Las imágenes de la cámara se procesan en memoria y nunca se guardan. No se registran correos, tokens, uid ni coordenadas exactas. El origen en `ruta_cache` se redondea a 3 decimales y los puntos iniciales de la geometría a menos de ~110 m del origen no se guardan (M-3). SQLite no guarda el correo. El manifiesto desactiva las copias de seguridad y la transferencia de datos (`allowBackup=false`, `fullBackupContent=false`, `dataExtractionRules`; M-2) |
+| Logs | `Registro` aplica redacción por lista negra sobre el nombre normalizado (minúsculas, sin `_`, `-` ni tildes; `ñ` a `n`) recorriendo cualquier mapa o colección anidada: se redacta si CONTIENE `token`, `correo`, `mail`, `contras`, `password`, `latitud`, `longitud`, `coordenada`, `geometria`, `payload`, `usuarioid` u `origen`, o si es exactamente `lat`, `lon`, `lng`, `uid` o `nombre`; no tiene `toString` de entidades con PII. Prueba TC-111 |
 | Entradas | Validadores de dominio (correo, longitud, rangos de coordenadas). Las respuestas de OSRM y Firestore se validan en los Models (`DatosInvalidosFailure`) |
 | Enumeración de cuentas | Mensaje único "Correo o contraseña incorrectos" (RF-01-E05). Firebase ya lo favorece con la protección contra enumeración [C7] |
 
@@ -592,7 +594,7 @@ Modelo de amenazas breve:
 
 | Amenaza | Vector | Mitigación | Riesgo residual |
 |---|---|---|---|
-| Escalada de rol | El cliente escribe `rol` | Reglas: creación con `turista` y `rol` inmutable; el primer admin se asigna por consola | Bajo |
+| Escalada de rol | El cliente escribe `rol` | Reglas: creación con `turista` y `rol` inmutable (pruebas con `setDoc`, `merge`, `deleteField` y lotes); el primer admin se asigna por consola **por UID: restablecimiento de contraseña enviado desde la consola y completado por la persona, comprobación de `emailVerified` con Admin SDK o `firebase auth:export` y promoción de ese UID, no por un correo escrito a mano** (procedimiento en 03 §3.3). `email_verified` aún no es exigido por las reglas (pendiente) | Bajo |
 | Acceso a datos ajenos | Ruta `usuarios/{otro}` | `esPropietario` en todas las subcolecciones | Bajo |
 | Cliente manipulado que edita el catálogo | APK modificado | Reglas `esAdmin` + validación de campos | Bajo |
 | Abuso de la cuota de Firebase | Clave extraída del APK | Restricción por SHA-1; App Check queda para después (Play Integrity con distribución fuera de Play: [NV]) | Medio, aceptado en el MVP |
@@ -666,9 +668,9 @@ El job de CI falla si no se alcanza (TC-115). Prohibido excluir archivos para su
 `integracion.yml` (nocturno o en `main`): emulador Android + emuladores de Firebase + `flutter test integration_test`. Antes de cada *release* también se ejecuta en el K50 Gaming y se adjunta el informe.
 
 `release.yml` (en etiqueta `vX.Y.Z`):
-1. Se escriben `key.properties` y el keystore desde secretos de GitHub (keystore en base64) y `google-services.json` desde un secreto. Se borran al terminar.
+1. Se escriben `key.properties` y el keystore desde secretos de GitHub (keystore en base64) y `google-services.json` desde un secreto. Se borran al terminar. El workflow debe **exigir** `key.properties` (fallar si falta) y no pasar nunca `permitirFirmaDebug` (I-4: Gradle solo muestra una advertencia si está activa).
 2. `flutter build apk --release` con `versionCode` creciente.
-3. `apksigner verify --print-certs` y `--analyze-size` (RNF-05).
+3. `apksigner verify --print-certs` (el certificado debe ser el de release, no el de debug) y `--analyze-size` (RNF-05).
 4. Distribución con `firebase appdistribution:distribute` (Firebase CLI). La autenticación usa Workload Identity Federation o una cuenta de servicio con el mínimo privilegio guardada como secreto [Rec].
 5. Se publican los artefactos, el informe de tamaño y el hash del APK.
 
@@ -847,3 +849,10 @@ Notas operativas:
 - Falta validar en el dispositivo de referencia (Android API 24+): versión de SQLite, `changes()` dentro de transacción y `onUpgrade` transaccional.
 - El despachador remoto de F2 debe ser idempotente (id del cliente).
 - Spikes S1 (AR), S2 (TFLite) y S3 (caché de teselas) siguen pendientes del Xiaomi Redmi K50 Gaming.
+
+## Deuda técnica registrada (UI de autenticación)
+
+- **Dependencia features -> app (M-b):** las pages de `features/auth/presentation` importan `Rutas` (`lib/app/router/rutas.dart`) y los providers de puertos (`app/di/puertos_dependencias.dart`) viven en `app/`. No rompe las reglas de `test/arquitectura`, pero invierte la dirección natural. Candidato: mover `Rutas` y los providers de puertos a `core/` cuando se cree la segunda feature con UI. No se refactoriza ahora.
+- `sesionProvider` vive en `features/auth/presentation/viewmodels/sesion_dependencias.dart` (el nombre es de DI por la regla de importación entre features). Renombrarlo es opcional.
+- Pérdida de la ruta original al redirigir a `/login` (sin parámetro `from`).
+- El disparador de sincronización sigue abriendo su propia suscripción a `observarSesion()` (la UI usa `sesionProvider`).

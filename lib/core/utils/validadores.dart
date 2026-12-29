@@ -3,6 +3,9 @@
 const int kLongitudMaximaNombre = 80;
 const int kLongitudMinimaContrasena = 8;
 
+/// Longitud máxima de una dirección de correo (RFC 5321).
+const int kLongitudMaximaCorreo = 254;
+
 final RegExp _patronCorreo = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
 String? validarNombreUsuario(String nombre) {
@@ -16,7 +19,9 @@ String? validarNombreUsuario(String nombre) {
 
 String? validarCorreo(String correo) {
   if (correo.trim().isEmpty) return 'El correo es obligatorio';
-  if (!_patronCorreo.hasMatch(correo.trim())) return 'Correo no válido';
+  final limpio = correo.trim();
+  if (limpio.length > kLongitudMaximaCorreo) return 'Correo no válido';
+  if (!_patronCorreo.hasMatch(limpio)) return 'Correo no válido';
   return null;
 }
 

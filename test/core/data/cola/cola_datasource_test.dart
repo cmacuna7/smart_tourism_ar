@@ -218,7 +218,10 @@ void main() {
           whereArgs: [fallida],
         );
 
-        await entorno.cola.recuperarEnProceso();
+        await entorno.cola.recuperarEnProceso(
+          kAhoraPrueba,
+          kAhoraPrueba.add(const Duration(days: 365)),
+        );
 
         expect((await fila('a'))[TablaCola.estado], 'pendiente');
         expect((await fila('b', usuario: 'u2'))[TablaCola.estado], 'pendiente');
