@@ -10,6 +10,7 @@ import 'package:smart_tourism_ar/app/pages/ruta_no_encontrada_page.dart';
 import 'package:smart_tourism_ar/app/router/redireccion_sesion.dart';
 import 'package:smart_tourism_ar/app/router/rutas.dart';
 import 'package:smart_tourism_ar/core/constants/textos_app.dart';
+import 'package:smart_tourism_ar/features/atractivos/presentation/pages/ficha_page.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/pages/inicio_sesion_page.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/pages/perfil_page.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/pages/registro_page.dart';
@@ -50,9 +51,27 @@ GoRouter crearRouter({required ValueListenable<EstadoSesion> sesion}) {
           tituloAppBar: kNavReconocer,
         ),
       ),
+      GoRoute(
+        path: Rutas.atractivoPath,
+        name: Rutas.atractivoNombre,
+        builder: (context, state) => FichaPage(
+          id: state.pathParameters['id'] ?? '',
+          alVolver: () => _volver(context),
+          alIrAlCatalogo: () => context.go(Rutas.inicioPath),
+        ),
+      ),
       _navegacionPrincipal(),
     ],
   );
+}
+
+/// Atrás; si no hay pantalla anterior (enlace directo), va al inicio.
+void _volver(BuildContext context) {
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go(Rutas.inicioPath);
+  }
 }
 
 StatefulShellRoute _navegacionPrincipal() {

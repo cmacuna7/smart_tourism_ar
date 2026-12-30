@@ -4,8 +4,8 @@ import 'package:smart_tourism_ar/features/atractivos/domain/entities/contenido_a
 import 'package:smart_tourism_ar/features/atractivos/domain/entities/imagen_atractivo.dart';
 
 // BORRADOR DE CONTENIDO: los textos son fácticos y deliberadamente generales,
-// pero deben ser revisados por el equipo antes de publicarse. Los archivos de
-// imagen referenciados aún no existen en `assets/imagenes/atractivos/`.
+// pero deben ser revisados por el equipo antes de publicarse. Las imágenes
+// referenciadas viven en `assets/imagenes/atractivos/<id>.jpg`.
 
 /// Fecha fija de la semilla (determinista para pruebas y siembra).
 final DateTime kFechaSemillaUtc = DateTime.utc(2026, 11, 26);

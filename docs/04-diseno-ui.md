@@ -155,7 +155,7 @@ Rutas: `/cargando`, `/login`, `/registro` (fuera de la barra); `/` (Inicio), `/m
 - Limitación: al redirigir a `/login` se pierde la ruta original (no hay `from`); un enlace profundo recibido durante la carga entra por el inicio. Pendiente para cuando haya enlaces profundos.
 - `sesionProvider` no tiene timeout en el estado "cargando": decisión deliberada, para no mandar al login a quien sí tiene sesión si la fuente tarda (Firebase Auth emite siempre al suscribirse).
 - Si un login o registro tiene éxito pero `sesionProvider` no lo refleja (p. ej. su stream falló), el ViewModel lo recrea (`asegurarSesionVigente`), ya que su estado inicial parte de `AuthRepository.usuarioActual` (B-4).
-- `ejecutarSeguro` (viewmodels) convierte una `Exception` inesperada en `DesconocidoFailure` registrando solo el tipo; los `Error` de programación se propagan y no se disfrazan de fallo de dominio.
+- `ejecutarSeguro` (core/utils) convierte una `Exception` inesperada en `DesconocidoFailure` registrando solo el tipo; los `Error` de programación se propagan y no se disfrazan de fallo de dominio.
 
 ### 8.2 Accesibilidad aplicada
 
@@ -167,3 +167,29 @@ Rutas: `/cargando`, `/login`, `/registro` (fuera de la barra); `/` (Inicio), `/m
 - `AutofillGroup` con `onDisposeAction: cancel`; el guardado de credenciales (`TextInput.finishAutofillContext()`) solo ocurre cuando la sesión pasa a iniciada (I-1).
 - Cierre de sesión (B-2): si falla el conteo de operaciones pendientes, un diálogo pregunta "¿Cerrar de todos modos?" y solo entonces cierra descartando; cancelar, tocar fuera o el botón atrás equivalen a no cerrar.
 - Rutas desconocidas (B-6): `RutaNoEncontradaPage` sin la URI ni la excepción; sin sesión, el `redirect` envía al login.
+
+## 9. Catálogo, ficha y narración (Fase 3)
+
+### 9.1 Decisiones
+
+| Tema | Decisión |
+|---|---|
+| Inicio | La pestaña Inicio es el catálogo: `InicioPage` pone el saludo y el botón "Reconocer un atractivo" (`PanelInicio`, tonto) como encabezado de `CatalogoPage`, que añade el título, el buscador y la lista. Se retiró la tarjeta "Pronto podrás explorar". |
+| Lista | Una columna de `TarjetaAtractivo` (imagen de 180 dp, etiqueta de categoría, nombre en serif y resumen de 2 líneas) en lugar de una rejilla: la referencia usa tarjetas anchas y con texto a 130 % una rejilla de dos columnas se recorta. Toda la tarjeta es un solo botón accesible (nombre, categoría y resumen) con la pista "Abre la ficha del atractivo". |
+| Estados | Cargando (progreso con etiqueta), vacío sin conexión ("Conéctate para descargar el catálogo por primera vez" + Reintentar), vacío general, "Sin resultados" en búsquedas, error de lectura local con Reintentar y avisos informativos (`AvisoInformativo`, región viva): "Sin conexión: mostrando datos guardados" y "No se pudo actualizar, mostrando datos guardados". La lista nunca se oculta por un fallo del refresco. |
+| Refresco | Al abrir: SQLite primero y refresco remoto después. Pull-to-refresh y "Reintentar" llaman al mismo `refrescar()`. Los inactivos no se listan (el dominio los excluye). |
+| Búsqueda | Por nombre, sin tildes ni mayúsculas (`plegarTexto`), en cada pulsación (la lectura es local). Sin filtro por categoría ni por cercanía en esta fase (la ubicación y su permiso son de la Fase 6). |
+| Ficha | `PlantillaCabeceraHoja`: imagen a sangre (42 % del alto) con degradado, botones circulares de atrás y favorito, hoja de esquinas redondeadas que sube 32 dp, y barra inferior fija con "Ver en AR". Contenido: nombre (encabezado), categoría, dirección y coordenadas, Historia, Cultura, Datos clave, Narración (controles y texto siempre visible). |
+| Acciones futuras | "Ver en AR", "Cómo llegar", "Marcar como visitado" y el favorito aparecen **deshabilitados** con la pista "Disponible próximamente" y una nota visible. No navegan ni guardan nada (Fases 4 a 7). |
+| Narración | `ControlesNarracion`: "Escuchar" → "Pausar" + "Detener" → "Reanudar" + "Detener". El estado ("Narrando", "Narración en pausa") y los avisos son regiones vivas. Sin `textoNarracion`, "Escuchar" queda deshabilitado con el mensaje visible. En API 24-25 "Pausar" detiene y avisa. Al salir de la ficha la voz se detiene. |
+| No encontrado | Pantalla con icono, "Atractivo no encontrado", mensaje genérico (sin el id ni la excepción) y "Volver al catálogo". |
+| Un solo motor de voz | `narradorVozProvider` es único: hay una narración activa a la vez y todas las `NarracionViewModel(id)` comparten su stream. Al desecharse una se detiene la voz aunque la hubiera iniciado otra. Es válido porque solo hay una ficha (más, en el futuro, la `ArPage` del mismo id) a la vez. |
+| Imágenes | `ImagenConMarcador`: asset (prioridad, funciona sin red), luego URL https, luego marcador con icono. Decodificación acotada con `cacheWidth` (480 dp en tarjetas, 720 dp en la cabecera, por el factor de píxeles). La descripción accesible es "Foto de {nombre}". |
+
+### 9.2 Componentes nuevos
+
+`lib/core/ui/`: átomos `ImagenConMarcador`, `BotonCircular`, `EtiquetaPildora`; moléculas `CampoBusqueda`, `AvisoInformativo`, `FilaIconoTexto`, `ListaPuntos`; organismo `EstadoConAccion`; template `PlantillaCabeceraHoja`. En `lib/features/atractivos/presentation/`: organismos `TarjetaAtractivo`, `ControlesNarracion`, `ContenidoFicha`, `AccionesProximas`; pages `CatalogoPage`, `FichaPage`. Tokens nuevos en `tokens.dart` (alto de imagen, anchos de decodificación, fracción de cabecera, solape de la hoja).
+
+### 9.3 Accesibilidad verificada
+
+Pruebas con `androidTapTargetGuideline`, `labeledTapTargetGuideline` y `textContrastGuideline` en el catálogo (con datos, vacío y con aviso) y en la ficha (normal, narrando y no encontrada), más texto al 130 % sin desbordes. El botón circular mide 48 dp; los deshabilitados anuncian su motivo como sugerencia.

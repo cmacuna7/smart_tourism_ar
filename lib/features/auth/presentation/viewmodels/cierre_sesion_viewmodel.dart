@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smart_tourism_ar/core/constants/textos_app.dart';
 import 'package:smart_tourism_ar/core/errors/failure.dart';
 import 'package:smart_tourism_ar/core/errors/resultado.dart';
+import 'package:smart_tourism_ar/core/utils/ejecutar_seguro.dart';
 import 'package:smart_tourism_ar/features/auth/domain/value_objects/resultado_cierre_sesion.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/auth_dependencias.dart';
-import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/ejecutar_seguro.dart';
 
 /// Estado del cierre de sesión. La UI debe pedir confirmación cuando
 /// [pendientes] no es nulo (hay operaciones sin sincronizar) o cuando

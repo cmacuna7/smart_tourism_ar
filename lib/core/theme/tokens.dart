@@ -77,3 +77,31 @@ abstract final class Radios {
 /// Familia tipográfica serif de los titulares (Instrument Serif, SIL OFL),
 /// empaquetada en `assets/fonts/`.
 const String kFuenteTitulares = 'InstrumentSerif';
+
+/// Alto de la imagen de las tarjetas del catálogo, en dp.
+const double kAltoImagenTarjeta = 180;
+
+/// Ancho lógico máximo (dp) al que se decodifican las imágenes de las
+/// tarjetas y de la cabecera: acota la memoria (RNF-04).
+const double kAnchoDecodificacionTarjeta = 480;
+const double kAnchoDecodificacionCabecera = 720;
+
+/// Fracción de la altura de pantalla que ocupa la imagen de la ficha.
+const double kFraccionAltoCabecera = 0.42;
+
+/// Cuánto sube la hoja de contenido sobre la imagen de la ficha, en dp.
+const double kSolapeHoja = 32;
+
+/// Tamaño del icono del marcador de imagen, en dp.
+const double kTamanoIconoMarcador = 48;
+
+/// Opacidad del degradado oscuro sobre las imágenes (legibilidad de botones).
+const double kOpacidadDegradadoImagen = 0.45;
+
+/// Opacidad del fondo blanco de los botones circulares sobre una imagen
+/// (casi opaco, para que el icono se lea sobre cualquier foto).
+const double kOpacidadBotonCircular = 0.9;
+
+/// Fracción del alto de la imagen que cubre el degradado oscuro superior
+/// (solo la zona de los botones, no toda la foto).
+const double kFraccionDegradadoCabecera = 0.4;

@@ -27,6 +27,11 @@ abstract final class Rutas {
   static const String reconocerPath = '/reconocer';
   static const String reconocerNombre = 'reconocer';
 
+  /// Ficha de un atractivo: ruta propia fuera de la barra, con el id por path
+  /// (sobrevive a un reinicio; nunca se pasa el objeto en `extra`).
+  static const String atractivoPath = '/atractivo/:id';
+  static const String atractivoNombre = 'atractivo';
+
   /// Rutas accesibles sin sesión. Todo lo demás está protegido por defecto.
   static const Set<String> publicas = {loginPath, registroPath};
 }

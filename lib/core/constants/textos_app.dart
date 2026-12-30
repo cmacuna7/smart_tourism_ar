@@ -59,9 +59,6 @@ String saludoUsuario(String nombre) => '$kSaludoHola, $nombre';
 
 const String kSubtituloInicio = '¿Qué lugar descubrimos hoy?';
 const String kBotonReconocerAtractivo = 'Reconocer un atractivo';
-const String kTituloExplorarPronto = 'Pronto podrás explorar';
-const String kMensajeExplorarPronto =
-    'El catálogo de atractivos de Quito llegará en la próxima versión.';
 
 const String kNavInicio = 'Inicio';
 const String kNavMapa = 'Mapa';
@@ -101,3 +98,90 @@ String mensajePendientesDialogo(int cantidad) {
   return 'Tienes $operaciones. Si cierras sesión ahora se perderán. '
       'Conéctate a internet para sincronizarlas o descártalas.';
 }
+
+// --- Catálogo (RF-02) ---
+
+const String kTituloCatalogo = 'Atractivos de Quito';
+const String kEtiquetaBuscarAtractivo = 'Buscar por nombre';
+const String kLimpiarBusqueda = 'Borrar búsqueda';
+const String kCargandoCatalogo = 'Cargando atractivos';
+const String kBotonReintentar = 'Reintentar';
+const String kHintAbrirFicha = 'Abre la ficha del atractivo';
+
+const String kTituloSinResultados = 'Sin resultados';
+const String kMensajeSinResultados = 'Prueba con otro nombre.';
+
+const String kTituloCatalogoVacio = 'Aún no hay atractivos';
+const String kMensajeCatalogoVacioSinConexion =
+    'Conéctate para descargar el catálogo por primera vez';
+const String kMensajeCatalogoVacio =
+    'Todavía no hay atractivos disponibles. Inténtalo de nuevo más tarde.';
+
+const String kTituloErrorCatalogo = 'No se pudo cargar el catálogo';
+const String kMensajeErrorCatalogo =
+    'Ocurrió un problema al leer los datos guardados. Inténtalo de nuevo.';
+
+const String kAvisoCatalogoSinConexion =
+    'Sin conexión: mostrando datos guardados';
+const String kAvisoCatalogoNoActualizado =
+    'No se pudo actualizar, mostrando datos guardados';
+
+const String kCategoriaMonumento = 'Monumento';
+const String kCategoriaSitioHistorico = 'Sitio histórico';
+const String kCategoriaMuseo = 'Museo';
+const String kCategoriaNaturaleza = 'Naturaleza';
+const String kCategoriaOtro = 'Otro';
+
+/// Descripción accesible de la foto de un atractivo.
+String descripcionFotoAtractivo(String nombre) => 'Foto de $nombre';
+
+// --- Ficha del atractivo (RF-02) ---
+
+const String kCargandoFicha = 'Cargando la ficha';
+const String kEtiquetaAtras = 'Volver';
+const String kTituloHistoria = 'Historia';
+const String kTituloCultura = 'Cultura';
+const String kTituloDatosClave = 'Datos clave';
+const String kTituloUbicacion = 'Ubicación';
+
+/// Coordenadas legibles, p. ej. "Coordenadas: -0.2150, -78.5075".
+String textoCoordenadas(double latitud, double longitud) =>
+    'Coordenadas: ${latitud.toStringAsFixed(4)}, '
+    '${longitud.toStringAsFixed(4)}';
+
+const String kBotonVerEnAr = 'Ver en AR';
+const String kBotonComoLlegar = 'Cómo llegar';
+const String kBotonMarcarVisitado = 'Marcar como visitado';
+const String kEtiquetaFavorito = 'Añadir a favoritos';
+const String kHintDisponibleProximamente = 'Disponible próximamente';
+const String kAvisoAccionesProximas =
+    'Ver en AR, cómo llegar, visitas y favoritos estarán disponibles '
+    'próximamente.';
+
+const String kTituloAtractivoNoEncontrado = 'Atractivo no encontrado';
+const String kMensajeAtractivoNoEncontrado =
+    'Este atractivo no existe o ya no está disponible.';
+const String kBotonVolverAlCatalogo = 'Volver al catálogo';
+const String kTituloErrorFicha = 'No se pudo abrir la ficha';
+const String kMensajeErrorFicha =
+    'Ocurrió un problema al leer los datos guardados. Inténtalo de nuevo.';
+
+// --- Narración por voz (RF-05) ---
+
+const String kTituloNarracion = 'Narración';
+const String kEtiquetaControlesNarracion = 'Controles de narración';
+const String kBotonEscuchar = 'Escuchar';
+const String kBotonPausar = 'Pausar';
+const String kBotonReanudar = 'Reanudar';
+const String kBotonDetener = 'Detener';
+const String kEstadoNarrando = 'Narrando';
+const String kEstadoNarracionPausada = 'Narración en pausa';
+const String kNarracionNoDisponible =
+    'Este atractivo no tiene narración disponible.';
+const String kAvisoSinVoz =
+    'No hay voz en español instalada en este dispositivo';
+const String kAvisoSinMotorVoz =
+    'Este dispositivo no tiene un motor de voz disponible';
+const String kAvisoErrorNarracion = 'No se pudo reproducir la narración';
+const String kAvisoPausaNoDisponible =
+    'La pausa no está disponible en este dispositivo. Se detuvo la narración.';

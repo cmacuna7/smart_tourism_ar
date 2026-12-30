@@ -12,6 +12,7 @@ import 'package:smart_tourism_ar/app/di/overrides_produccion.dart';
 import 'package:smart_tourism_ar/app/di/proveedores_infraestructura.dart';
 import 'package:smart_tourism_ar/app/di/puertos_dependencias.dart';
 import 'package:smart_tourism_ar/features/atractivos/data/datasources/remote/atractivo_firestore_datasource.dart';
+import 'package:smart_tourism_ar/features/atractivos/presentation/adaptadores/narrador_voz_flutter_tts.dart';
 import 'package:smart_tourism_ar/features/atractivos/presentation/viewmodels/atractivos_dependencias.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/auth_dependencias.dart';
 import 'package:smart_tourism_ar/features/favoritos/presentation/viewmodels/favoritos_dependencias.dart';
@@ -26,7 +27,10 @@ class _AuthMock extends Mock implements FirebaseAuth {}
 class _FirestoreMock extends Mock implements FirebaseFirestore {}
 
 void main() {
-  setUpAll(() => registerFallbackValue(const Settings()));
+  setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    registerFallbackValue(const Settings());
+  });
 
   group('crearOverridesProduccion', () {
     late EntornoBd entorno;
@@ -69,6 +73,13 @@ void main() {
       ];
 
       expect(resueltos, everyElement(isNotNull));
+    });
+
+    test('el narrador de voz de producción usa flutter_tts', () {
+      final suscripcion = contenedor.listen(narradorVozProvider, (_, _) {});
+      addTearDown(suscripcion.close);
+
+      expect(suscripcion.read(), isA<NarradorVozFlutterTts>());
     });
 
     test('el sincronizador y el catálogo remoto son únicos y reales', () {

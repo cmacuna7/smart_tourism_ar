@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:smart_tourism_ar/core/errors/resultado.dart';
+import 'package:smart_tourism_ar/core/utils/ejecutar_seguro.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/auth_dependencias.dart';
-import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/ejecutar_seguro.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/estado_formulario_auth.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/mensajes_auth.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/sesion_dependencias.dart';

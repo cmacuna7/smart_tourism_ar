@@ -5,7 +5,9 @@ import 'package:smart_tourism_ar/core/constants/textos_app.dart';
 import 'package:smart_tourism_ar/core/theme/tema_app.dart';
 
 void main() {
-  testWidgets('muestra el saludo recibido y ofrece reconocer', (tester) async {
+  testWidgets('muestra el saludo y el subtítulo recibidos y ofrece reconocer', (
+    tester,
+  ) async {
     var reconocer = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -22,7 +24,7 @@ void main() {
 
     expect(find.text('Hola, Ana'), findsOneWidget);
     expect(find.text('A'), findsOneWidget);
-    expect(find.text(kTituloExplorarPronto), findsOneWidget);
+    expect(find.text(kSubtituloInicio), findsOneWidget);
 
     await tester.tap(find.text(kBotonReconocerAtractivo));
     expect(reconocer, 1);

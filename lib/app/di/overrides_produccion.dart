@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/misc.dart';
 import 'package:smart_tourism_ar/app/di/proveedores_infraestructura.dart';
 import 'package:smart_tourism_ar/app/di/puertos_dependencias.dart';
@@ -5,6 +7,7 @@ import 'package:smart_tourism_ar/core/data/plataforma/generador_ids_uuid.dart';
 import 'package:smart_tourism_ar/core/data/plataforma/monitor_conectividad_plus.dart';
 import 'package:smart_tourism_ar/core/data/plataforma/reloj_sistema.dart';
 import 'package:smart_tourism_ar/features/atractivos/data/repositories/atractivo_repository_impl.dart';
+import 'package:smart_tourism_ar/features/atractivos/presentation/adaptadores/narrador_voz_flutter_tts.dart';
 import 'package:smart_tourism_ar/features/atractivos/presentation/viewmodels/atractivos_dependencias.dart';
 import 'package:smart_tourism_ar/features/auth/data/repositories/auth_repository_impl.dart';
 import 'package:smart_tourism_ar/features/auth/presentation/viewmodels/auth_dependencias.dart';
@@ -45,6 +48,11 @@ List<Override> crearOverridesProduccion() => [
       ref.watch(relojProvider),
     ),
   ),
+  narradorVozProvider.overrideWith((ref) {
+    final narrador = NarradorVozFlutterTts();
+    ref.onDispose(() => unawaited(narrador.liberar()));
+    return narrador;
+  }),
   visitaRepositoryProvider.overrideWith(
     (ref) => VisitaRepositoryImpl(
       ref.watch(visitaLocalProvider),

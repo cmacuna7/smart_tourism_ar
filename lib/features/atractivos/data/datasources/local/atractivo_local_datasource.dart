@@ -90,6 +90,28 @@ final class AtractivoLocalDataSource {
     });
   }
 
+  /// Precarga atómica: la comprobación de tabla vacía y la inserción ocurren
+  /// en la misma transacción, así que no compite con un refresco remoto. Cuenta
+  /// también las filas dadas de baja, para no resucitarlas. No mueve el cursor.
+  /// Devuelve `null` si la tabla ya tenía filas y no se tocó nada.
+  Future<ResumenRefresco?> aplicarLoteSiVacia(
+    List<AtractivoTuristico> lote, {
+    required DateTime sincronizadoUtc,
+  }) {
+    return _db.transaction((txn) async {
+      final cuenta = Sqflite.firstIntValue(
+        await txn.rawQuery('SELECT COUNT(*) FROM ${TablaAtractivo.tabla}'),
+      );
+      if ((cuenta ?? 0) > 0) return null;
+      var nuevos = 0;
+      for (final atractivo in lote) {
+        final efecto = await _aplicarUno(txn, atractivo, sincronizadoUtc);
+        if (efecto == _Efecto.nuevo) nuevos++;
+      }
+      return ResumenRefresco(nuevos: nuevos, actualizados: 0, desactivados: 0);
+    });
+  }
+
   Future<_Efecto> _aplicarUno(
     Transaction txn,
     AtractivoTuristico atractivo,

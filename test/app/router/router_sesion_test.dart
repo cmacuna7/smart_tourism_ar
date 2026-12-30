@@ -150,6 +150,7 @@ void main() {
         Rutas.loginNombre,
         Rutas.registroNombre,
         Rutas.reconocerNombre,
+        Rutas.atractivoNombre,
         Rutas.inicioNombre,
         Rutas.mapaNombre,
         Rutas.visitasNombre,

@@ -874,10 +874,15 @@ Adaptadores de `presentation` (no pertenecen a `domain`; CLAUDE.md sección 3), 
 ```dart
 abstract class NarradorVoz {                                     // implementación con flutter_tts
   Stream<EstadoNarracion> get estado;                            // inactivo, narrando, pausado, error
-  Future<Resultado<void>> hablar(String texto, {String idioma = 'es-ES'});
+  Future<bool> admitePausa();                                    // false en Android API 24-25 (plan A-12)
+  Future<FalloNarracion?> hablar(String texto);                  // null = empezó; sinVoz | sinMotor | fallo
   Future<void> pausar();
+  Future<void> reanudar();
   Future<void> detener();
+  Future<void> liberar();                                        // idempotente
 }
+// FalloNarracion devuelve el motivo en vez de Resultado<void>: Failure es de dominio y aquí el
+// motivo decide el mensaje al usuario. Ver "Fase 3" en docs/plans/plan-arquitectura.md.
 
 abstract class ServicioAr {                                      // implementación con ARCore
   Future<DisponibilidadAr> verificar();                          // disponible, requiereInstalacion, noSoportado

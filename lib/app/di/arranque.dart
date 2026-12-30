@@ -12,6 +12,8 @@ import 'package:smart_tourism_ar/app/di/overrides_produccion.dart';
 import 'package:smart_tourism_ar/app/di/proveedores_infraestructura.dart';
 import 'package:smart_tourism_ar/core/data/bd/base_datos_app.dart';
 import 'package:smart_tourism_ar/core/logging/registro.dart';
+import 'package:smart_tourism_ar/features/atractivos/data/datasources/local/atractivo_local_datasource.dart';
+import 'package:smart_tourism_ar/features/atractivos/data/semilla/precarga_semilla.dart';
 
 /// Se activa con `--dart-define=USAR_EMULADORES=true` y solo en debug: dirige
 /// Auth y Firestore a los emuladores locales (nunca al proyecto real).
@@ -50,6 +52,10 @@ Future<ResultadoArranque> prepararArranque() async {
     await Firebase.initializeApp();
     await configurarFirebase();
     final db = await const BaseDatosApp().abrirPorDefecto();
+    await precargarSemillaSiVacio(
+      AtractivoLocalDataSource(db),
+      DateTime.now().toUtc(),
+    );
     final contenedor = ProviderContainer(
       overrides: [
         baseDatosProvider.overrideWith((ref) {
